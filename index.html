@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes from performance.now() 2026</title>
+<style>
+@font-face { font-family: "Mozilla Headline"; src: url(fonts/MozillaHeadline.woff2) format("woff2"); font-weight: 200 700; font-display: block; }
+@font-face { font-family: "Mozilla Text"; src: url(fonts/MozillaText.woff2) format("woff2"); font-weight: 200 700; font-display: block; }
+
+:root {
+  --ink: #15141a;
+  --paper: #fbfbfb;
+  --lilac: #f4ecf9;
+  --lilac-2: #e6d6f7;
+  --violet: #7542e5;
+  --violet-hi: #cdb9ff;
+  --night: #2b0b52;
+  --night-line: rgba(255,255,255,.4);
+  --rule: #b9a2f0;
+  --muted: #55506a;
+  --head: "Mozilla Headline", "Zilla Slab", Georgia, serif;
+  --text: "Mozilla Text", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #0c0518; overflow: hidden; }
+body { font-family: var(--text); color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+/* ---------- stage: fixed 1920x1080, scaled to fit ---------- */
+#deck { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center center; }
+.slide {
+  position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden;
+  background: var(--paper); padding: 0 112px;
+  display: flex; flex-direction: column;
+  opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s linear .25s;
+}
+.slide.active { opacity: 1; visibility: visible; transition: opacity .25s ease; }
+@media (prefers-reduced-motion: reduce) { .slide, .slide.active { transition: none; } }
+.slide.night  { background: var(--night); color: #fff; }
+.slide.violet { background: var(--violet); color: #fff; }
+.slide.lilac  { background: var(--lilac); }
+
+.chrome { height: 120px; flex: none; display: flex; align-items: center; justify-content: space-between; font-size: 22px; letter-spacing: .01em; position: relative; z-index: 2; }
+.chrome .left { display: flex; align-items: center; gap: 28px; }
+.chrome img { width: 44px; height: 44px; }
+.chrome .section { font-weight: 600; opacity: .9; }
+.chrome .num { font-variant-numeric: tabular-nums; opacity: .8; }
+
+h1, h2, .big { font-family: var(--head); font-weight: 400; letter-spacing: -0.01em; font-feature-settings: "zero" 1; }
+h2 { font-size: 76px; line-height: 1.08; margin-top: 28px; }
+h2 .idx { color: var(--violet); margin-right: 28px; }
+.sub { font-size: 34px; line-height: 1.35; margin-top: 20px; max-width: 1500px; color: var(--muted); }
+.k { font-size: 22px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--violet); }
+a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: 4px; }
+.mono { font-family: var(--mono); }
+code { font-family: var(--mono); font-size: .9em; background: var(--lilac-2); padding: .05em .3em; border-radius: 6px; }
+
+/* ---------- cover: full-bleed photo ---------- */
+.cover { color: #fff; background: #1a1410; }
+.cover .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }
+.cover::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(10,6,20,.0) 30%, rgba(10,6,20,.55) 62%, rgba(10,6,20,.85) 100%); }
+.cover .txt { position: relative; z-index: 2; margin-top: auto; margin-bottom: 96px; }
+.cover .event { font-size: 32px; font-weight: 600; letter-spacing: .02em; color: var(--violet-hi); }
+.cover .title { font-size: 136px; line-height: 1.02; letter-spacing: -0.02em; margin-top: 22px; max-width: 1700px; text-shadow: 0 4px 30px rgba(0,0,0,.35); }
+.cover .title .fn { font-family: var(--mono); font-size: .78em; letter-spacing: -0.03em; }
+.cover .who { font-size: 34px; margin-top: 34px; opacity: .92; }
+.cover.plain { background: var(--night); }
+.cover.plain::after { background: radial-gradient(circle at 82% 42%, rgba(255,113,57,.30) 0%, rgba(255,55,80,.16) 22%, rgba(117,66,229,.10) 38%, transparent 52%); }
+.cover.plain .title { text-shadow: none; }
+.cover .cover-logo { position: absolute; right: 150px; top: 230px; width: 400px; height: 400px; z-index: 1; filter: drop-shadow(0 24px 60px rgba(0,0,0,.35)); }
+.slide.photo { background: #1a1410; color: #fff; }
+.slide.photo .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }
+.slide.photo .photo-cap { position: relative; z-index: 2; margin-top: auto; margin-bottom: 56px; font-size: 26px; font-weight: 600; letter-spacing: .02em; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+
+/* ---------- statement ---------- */
+.statement .say { font-family: var(--head); font-size: 96px; line-height: 1.1; margin-top: 90px; max-width: 1620px; }
+.statement .say em { font-style: normal; color: var(--violet-hi); }
+.statement .lead { font-size: 38px; line-height: 1.35; margin-top: auto; margin-bottom: 110px; max-width: 1400px; opacity: .9; }
+
+/* ---------- agenda ---------- */
+.agenda { margin-top: 56px; list-style: none; }
+.agenda li { display: grid; grid-template-columns: 120px 720px 1fr; align-items: baseline; border-top: 2px solid var(--rule); padding: 24px 0 26px; }
+.agenda li:last-child { border-bottom: 2px solid var(--rule); }
+.agenda .n { font-family: var(--head); font-size: 60px; color: var(--violet); font-feature-settings: "zero" 1; }
+.agenda .t { font-size: 44px; font-weight: 600; line-height: 1.2; }
+.agenda .t .mono { font-size: .9em; }
+.agenda .d { font-size: 30px; line-height: 1.35; color: var(--muted); }
+
+/* ---------- split: text + photo ---------- */
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 820px; gap: 80px; align-items: center; padding-bottom: 72px; }
+.split.wide-photo { grid-template-columns: minmax(0,1fr) 760px; gap: 64px; }
+.split h2 { margin-top: 0; }
+figure.ph { margin: 0; }
+figure.ph img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 18px 48px rgba(43,11,82,.22); }
+figure.ph figcaption { font-size: 22px; color: var(--muted); margin-top: 14px; }
+.night figure.ph figcaption { color: var(--violet-hi); }
+
+.names { list-style: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; margin-top: 44px; }
+.names li { font-size: 40px; font-weight: 600; padding: 16px 0; border-bottom: 2px solid var(--rule); }
+.linkline { font-size: 26px; margin-top: 34px; color: var(--muted); }
+.linkline a { font-family: var(--mono); color: var(--ink); }
+
+.bul { list-style: none; margin-top: 40px; }
+.bul li { font-size: 36px; line-height: 1.32; padding: 16px 0 16px 46px; position: relative; }
+.bul li::before { content: ""; position: absolute; left: 0; top: 32px; width: 18px; height: 18px; border-radius: 50%; background: var(--violet); }
+.bul li .sm { display: block; font-size: 26px; color: var(--muted); margin-top: 4px; }
+.bul a { font-family: var(--mono); font-size: .8em; }
+
+.pill { display: inline-block; font-size: 19px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 6px 14px 5px; border-radius: 999px; background: var(--violet); color: #fff; vertical-align: 6px; margin-left: 14px; }
+
+/* ---------- schedule (performance.sync) ---------- */
+.sched { list-style: none; margin-top: 30px; }
+.sched li { display: grid; grid-template-columns: 300px 1fr; column-gap: 28px; font-size: 26px; line-height: 1.3; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+.sched li:first-child { border-top: 1px solid var(--rule); }
+.sched .s { font-weight: 700; }
+
+/* ---------- two photos ---------- */
+.pair { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding-bottom: 72px; margin-top: 36px; }
+.pair figure.ph img { aspect-ratio: 3 / 2; object-fit: cover; }
+
+/* ---------- hallway rows ---------- */
+.rows { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 80px; }
+.row { border-top: 2px solid var(--rule); padding: 22px 0 24px; }
+.row .name { font-size: 34px; line-height: 1.2; font-weight: 600; }
+.row.wide { grid-column: 1 / -1; }
+.row .body { font-size: 26px; line-height: 1.35; color: var(--muted); margin-top: 6px; }
+
+/* ---------- dictionaries slide ---------- */
+.split.tall { grid-template-columns: minmax(0,1fr) 600px; align-items: start; padding-top: 8px; }
+.split.tall figure.ph img { max-height: 800px; width: auto; margin-left: auto; }
+.split.tall figure.ph figcaption { text-align: right; }
+.split.tall h2 { font-size: 66px; }
+.bul.tight { margin-top: 28px; }
+.night .bul li::before { background: var(--violet-hi); }
+.bul.tight li { font-size: 32px; }
+.bug { margin-top: 36px; background: var(--lilac); border-radius: 18px; padding: 26px 34px; }
+.bug .k { margin-bottom: 10px; }
+.bug .t { font-size: 30px; line-height: 1.35; font-weight: 600; }
+.bug .m { font-size: 23px; color: var(--muted); margin-top: 10px; }
+.bug .m a { font-family: var(--mono); color: var(--ink); }
+.pill.open { background: none; color: var(--muted); border: 2px dashed var(--muted); vertical-align: 1px; margin-left: 12px; font-size: 16px; padding: 3px 10px 2px; }
+
+.convs { list-style: none; margin-top: 40px; }
+.convs li { border-top: 2px solid var(--night-line); padding: 20px 0 22px; }
+.convs li:last-child { border-bottom: 2px solid var(--night-line); }
+.convs .w { display: block; font-size: 24px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--violet-hi); }
+.convs .a { display: block; font-size: 34px; line-height: 1.3; margin-top: 6px; }
+/* ---------- talk pointer ---------- */
+.talk { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 760px; gap: 80px; align-items: center; padding-bottom: 60px; }
+.talk-title { font-family: var(--head); font-size: 76px; line-height: 1.1; margin-top: 22px; }
+.talk-who { font-size: 38px; margin-top: 40px; }
+.talk-where { font-size: 32px; color: var(--muted); margin-top: 10px; }
+.talk-link { font-size: 28px; margin-top: 30px; font-family: var(--mono); }
+.talk-shot { display: flex; justify-content: flex-end; align-items: center; min-height: 0; }
+.talk-shot img { display: block; width: auto; height: auto; max-width: 100%; max-height: 800px; border-radius: 16px; box-shadow: 0 18px 48px rgba(43,11,82,.2); }
+
+.split.rum-split { grid-template-columns: minmax(0,1fr) 740px; padding-bottom: 48px; }
+.stack { display: flex; flex-direction: column; gap: 26px; }
+.stack .banner { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 18px 48px rgba(43,11,82,.18); }
+.split.sync-split { grid-template-columns: minmax(0,1fr) 960px; gap: 64px; }
+.sched.full { margin-top: 44px; }
+.sched.full li { grid-template-columns: 420px 1fr; font-size: 32px; padding: 15px 0; }
+/* ---------- performance.now() ---------- */
+.conf-body { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-bottom: 120px; }
+.conf-logo { display: block; width: 1300px; height: auto; }
+.conf-when { font-size: 44px; margin-top: 64px; color: var(--ink); }
+.conf-link { font-family: var(--mono); font-size: 30px; margin-top: 20px; color: var(--muted); }
+.days { display: grid; grid-template-columns: 1fr 1fr; column-gap: 80px; margin-top: 28px; }
+.day { font-size: 24px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--violet); padding-bottom: 12px; border-bottom: 3px solid var(--violet); }
+.talks { list-style: none; }
+.talks li { padding: 10px 0 11px; border-bottom: 1px solid var(--rule); }
+.talks .s { display: block; font-size: 22px; font-weight: 700; color: var(--muted); }
+.talks .t { display: block; font-size: 28px; line-height: 1.25; margin-top: 2px; }
+.talks li.moz .s { color: var(--violet); }
+.talks li.moz .s::after { content: "Mozilla"; font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #fff; background: var(--violet); border-radius: 999px; padding: 3px 9px 2px; margin-left: 10px; vertical-align: 2px; }
+.talks li.moz .t { font-weight: 600; }
+
+/* ---------- feedback ---------- */
+.fb-guests { position: absolute; left: 1478px; top: 430px; width: 330px; border-top: 2px solid var(--rule); padding-top: 18px; }
+.fb-guests .n { font-family: var(--head); font-size: 150px; line-height: 1; color: var(--violet); }
+.fb-guests .l { font-size: 34px; font-weight: 600; margin-top: 10px; }
+.fb-guests .x { font-size: 28px; color: var(--muted); margin-top: 6px; }
+.fb-shot { margin: auto 0; padding-bottom: 40px; }
+.fb-shot .crop { width: 1320px; overflow: hidden; border-radius: 16px; border: 2px solid var(--lilac-2); box-shadow: 0 18px 48px rgba(43,11,82,.14); background: #fff; }
+.fb-shot img { display: block; width: 1823px; height: auto; max-width: none; }
+.fb-shot figcaption { font-size: 22px; color: var(--muted); margin-top: 14px; }
+.fb { flex: 1; display: grid; grid-template-columns: 700px 1fr; gap: 120px; align-items: center; padding-bottom: 90px; }
+.fb-score .big { font-size: 240px; line-height: 1; color: var(--violet); }
+.fb-n { font-size: 32px; color: var(--muted); margin-top: 8px; }
+.fb-bars { list-style: none; margin-top: 44px; }
+.fb-bars li { display: flex; align-items: center; gap: 22px; padding: 7px 0; }
+.fb-bars .l { font-size: 24px; font-weight: 700; color: var(--muted); width: 18px; font-variant-numeric: tabular-nums; }
+.fb-bars .bar { flex: 1; height: 14px; border-radius: 7px; background: var(--lilac-2); overflow: hidden; }
+.fb-bars .bar span { display: block; height: 100%; border-radius: 7px; background: var(--violet); }
+.fb-quote { margin: 0; border-left: 10px solid var(--violet); padding: 10px 0 10px 56px; }
+.fb-quote p { font-family: var(--head); font-size: 104px; line-height: 1.05; letter-spacing: -0.02em; }
+.fb-quote footer { font-size: 34px; color: var(--muted); margin-top: 36px; }
+
+/* ---------- pop-up overlay (a click-through step) ---------- */
+.popup { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; background: rgba(21,20,26,.55); pointer-events: none; }
+.popup.step { transform: none; }
+.popup figure { margin: 0; background: #fff; border-radius: 20px; padding: 28px 28px 20px; box-shadow: 0 30px 80px rgba(0,0,0,.35); transform: scale(.96); transition: transform .35s ease; }
+.popup.shown figure { transform: none; }
+.popup img { display: block; width: 1480px; height: auto; border-radius: 10px; }
+.popup figcaption { font-size: 22px; color: var(--muted); margin-top: 12px; }
+@media print { .popup { display: none; } }
+
+/* ---------- cover with the performance.now() logo ---------- */
+.cover-pn { background: var(--paper); }
+.cover-pn .txt { margin-top: auto; margin-bottom: 120px; }
+.cover-pn .event { font-size: 32px; font-weight: 600; letter-spacing: .02em; color: var(--violet); }
+.cover-pn .title { font-size: 120px; line-height: 1; letter-spacing: -0.02em; margin-top: 28px; }
+.cover-pn .pn-logo { display: block; width: 1500px; height: auto; margin-top: 44px; }
+.cover-pn .who { font-size: 34px; margin-top: 64px; color: var(--muted); }
+
+/* ---------- thanks ---------- */
+.thanks .big { font-size: 190px; line-height: .9; margin-top: auto; margin-left: -8px; letter-spacing: -0.03em; }
+.thanks .links { list-style: none; font-size: 30px; line-height: 1.7; margin: 48px 0 100px; }
+.thanks .links a { font-family: var(--mono); font-size: .92em; }
+.thanks .links .l { display: inline-block; min-width: 380px; opacity: .85; }
+
+/* ---------- on-screen controls ---------- */
+#hud { position: fixed; right: 18px; bottom: 14px; display: flex; gap: 6px; align-items: center; font: 600 13px/1 var(--text); color: #fff; opacity: 0; transition: opacity .3s; z-index: 5; }
+body.mouse #hud { opacity: .85; }
+#hud button { all: unset; cursor: pointer; padding: 8px 11px; border-radius: 8px; background: rgba(0,0,0,.45); }
+#hud button:hover { background: rgba(0,0,0,.7); }
+#hud button:focus-visible { outline: 2px solid var(--violet-hi); }
+#progress { position: fixed; left: 0; bottom: 0; height: 4px; background: var(--violet-hi); transition: width .25s; z-index: 5; }
+body.nocursor { cursor: none; }
+
+.step { opacity: 0; transform: translateY(18px); transition: opacity .35s ease, transform .35s ease; }
+.step.shown { opacity: 1; transform: none; }
+
+@media print {
+  @page { size: 1920px 1080px; margin: 0; }
+  html, body { overflow: visible; height: auto; background: none; }
+  #deck { position: static; transform: none !important; width: auto; height: auto; }
+  .slide { position: relative; opacity: 1; visibility: visible; break-after: page; }
+  #hud, #progress { display: none; }
+  .step { opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+<main id="deck" aria-live="polite">
+
+<!-- 1. Cover -->
+<section class="slide cover-pn" data-section="">
+  <div class="chrome"><span></span><span class="num"></span></div>
+  <div class="txt">
+    <div class="event">Amsterdam · November 2026</div>
+    <h1 class="title">Notes from</h1>
+    <img class="pn-logo" src="img/perfnow-logo.svg" alt="performance.now()">
+    <p class="who">Andrew Creskey · Performance Engineering, Mozilla</p>
+  </div>
+</section>
+
+<!-- 2. Amsterdam -->
+<section class="slide photo" data-section="">
+  <img class="bg" src="img/rainbow.jpg" alt="A double rainbow over the Amstel river in Amsterdam, with houseboats and canal houses lit by late-afternoon sun">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""></div><span class="num"></span></div>
+  <p class="photo-cap">Amsterdam</p>
+</section>
+
+<!-- 4. Mozillians -->
+<section class="slide" data-section="Mozillians">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="split">
+    <div>
+      <h2>Mozillians in Amsterdam</h2>
+      <ul class="names">
+        <li>Adel</li><li>Andrew</li>
+        <li>Bas</li><li>Dave</li>
+        <li>Keith</li><li>Markus</li>
+        <li>Max</li><li>Nazim</li>
+        <li>Oskar</li>
+      </ul>
+      <p class="linkline">Full attendee list: <a href="https://perfnow.nl/attendees.html" target="_blank" rel="noopener">perfnow.nl/attendees.html</a></p>
+    </div>
+    <figure class="ph"><img src="img/profiler-coasters.jpg" alt="Firefox Profiler coasters stacked on a table next to State of the Browser stickers and badges"><figcaption>Firefox Profiler coasters on the swag table</figcaption></figure>
+  </div>
+</section>
+
+<!-- 5. W3C RUM CG -->
+<section class="slide" data-section="01 · W3C RUM CG">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="split rum-split">
+    <div>
+      <h2><span class="idx">01</span>W3C RUM Community Group</h2>
+      <p class="sub" style="color:var(--violet);font-weight:600">RUM: Real User Monitoring</p>
+      <p class="sub" style="margin-top:10px">Real User Meeting, hosted at Google Amsterdam.</p>
+      <ul class="bul">
+        <li class="step">Free, and open to new members
+          <span class="sm">Join: <a href="https://www.w3.org/community/rumcg/" target="_blank" rel="noopener">w3.org/community/rumcg</a></span></li>
+        <li class="step">Our talk: <strong>Mozilla’s Memos</strong>
+          <span class="sm">Slides: <a href="https://acreskeymoz.github.io/w3c_rum_cg_talks/" target="_blank" rel="noopener">acreskeymoz.github.io/w3c_rum_cg_talks</a></span></li>
+      </ul>
+    </div>
+    <div class="stack">
+    <a class="ph-link" href="https://www.eventbrite.com/e/w3-rum-community-group-real-user-meeting-google-amsterdam-tickets-1991177652961" target="_blank" rel="noopener"><img class="banner" src="img/rumcg-eventbrite.jpg" alt="Event banner: performance.now() pre-event. W3C RUMCG invites you to: Real User Meeting (RUM), over an illustration of Amsterdam canal houses"></a>
+    <figure class="ph step with-prev"><img src="img/rumcg-talk.jpg" alt="Two presenters at Google Amsterdam in front of a slide titled 'What's new for RUM in Firefox', listing sections such as Repeat visits, Critical rendering path, Observability and Timeline interop"><figcaption>Presenting Mozilla’s Memos at Google Amsterdam</figcaption></figure>
+    </div>
+  </div>
+  <div class="popup step" role="dialog" aria-label="A slide from our talk: Measuring more of the user experience">
+    <figure><img src="img/rum-measurements.png" alt="Slide from Mozilla's Memos: 01 Measuring more of the user experience. Layout Instability API, intent to prototype; Container Timing, behind a pref in Firefox 156; Long Animation Frames, work in progress. Questions? Ask Bas, owner of all three bugs."><figcaption>From our talk</figcaption></figure>
+  </div>
+</section>
+
+<!-- 6. performance.sync schedule -->
+<section class="slide" data-section="02 · performance.sync()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="split sync-split">
+    <div>
+      <h2><span class="idx">02</span><span class="mono" style="font-size:.82em">performance<br>.sync(2026)</span></h2>
+      <p class="sub">Evening meetup: talks and an expert panel.</p>
+      <p class="sub" style="font-size:30px;color:var(--violet);font-weight:600">Sponsored by Mozilla</p>
+      <p class="linkline"><a href="https://luma.com/fmd7pahn" target="_blank" rel="noopener">luma.com/fmd7pahn</a></p>
+    </div>
+    <figure class="ph"><img src="img/sync-venue.jpg" alt="The performance.sync venue before doors open: rows of empty chairs facing a brick-walled stage lit purple and yellow, the schedule on a screen"><figcaption>Before doors opened</figcaption></figure>
+  </div>
+</section>
+
+<!-- 7. performance.sync photos -->
+<section class="slide night" data-section="02 · performance.sync()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2 style="margin-top:8px">On stage at <span class="mono" style="font-size:.82em">performance.sync()</span></h2>
+  <div class="pair">
+    <figure class="ph"><img src="img/sync-stage.jpg" alt="Two people on the performance.sync stage, one at the podium and one speaking into a microphone, with the evening schedule on the screen behind them"></figure>
+    <figure class="ph"><img src="img/sync-profiler.jpg" alt="A speaker at the podium with a slide reading 'Firefox Profiler: See what the browser did. The whole browser, more than your JS, easy to share'"><figcaption>Agentic profiling with the Firefox Profiler</figcaption></figure>
+  </div>
+</section>
+
+<!-- 7a. performance.sync talks -->
+<section class="slide" data-section="02 · performance.sync()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2><span class="mono" style="font-size:.82em">performance.sync(2026)</span> talks</h2>
+  <ul class="sched full">
+        <li><span class="s">Karlijn Löwik</span><span>MCP? Kinda cool for a RUM: real-world use cases</span></li>
+        <li><span class="s">Jad Joubran</span><span>Experimenting with Declarative Partial Updates</span></li>
+        <li><span class="s">Estela Franco</span><span>Next.js: The Final Boss of Web Performance</span></li>
+        <li class="moz"><span class="s">Nazim Can Altinova</span><span>From Slow to Fast: Agentic Profiling with Firefox Profiler</span></li>
+        <li><span class="s">Marko Ilić</span><span>Your New Profiling Intern: AI-Powered Browser Tracing with DevTools MCPs</span></li>
+        <li><span class="s">Patrick Meenan</span><span>Optimizing for performance in the age of AI</span></li>
+        <li><span class="s">Annie Sullivan</span><span>Soft Navigations in Core Web Vitals</span></li>
+        <li><span class="s">Expert panel</span><span></span></li>
+      </ul>
+  <p class="linkline"><a href="https://luma.com/fmd7pahn" target="_blank" rel="noopener">luma.com/fmd7pahn</a></p>
+</section>
+
+<!-- 7b. performance.sync feedback -->
+<section class="slide" data-section="02 · performance.sync()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2><span class="mono" style="font-size:.82em">performance.sync()</span></h2>
+  <figure class="fb-shot"><div class="crop"><img src="img/sync-feedback.png" alt="Luma event feedback: 4.9 from 33 ratings, almost all top ratings and a few second-highest, none lower. 7 feedback comments, including Michal Mocny, 5/5, Nov 23: 'Better than the main event!'"></div><figcaption>Attendee ratings on Luma</figcaption></figure>
+  <div class="fb-guests"><div class="n">104</div><div class="l">guests checked in</div><div class="x">plus ~6 extras</div></div>
+</section>
+
+<!-- 8. performance.now(): the conference -->
+<section class="slide conf" data-section="03 · performance.now()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="conf-body">
+    <a href="https://perfnow.nl/" target="_blank" rel="noopener"><img class="conf-logo" src="img/perfnow-logo.svg" alt="performance.now()"></a>
+    <p class="conf-when">19–20 November 2026 · Oosterkerk, Amsterdam</p>
+    <p class="conf-link"><a href="https://perfnow.nl/" target="_blank" rel="noopener">perfnow.nl</a></p>
+  </div>
+</section>
+
+<!-- 8a. performance.now(): all talks -->
+<section class="slide" data-section="03 · performance.now()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2>The talks</h2>
+  <div class="days">
+    <div>
+      <div class="day">Thursday 19</div>
+      <ol class="talks">
+        <li><span class="s">Tammy Everts</span><span class="t">Performance is a journey</span></li>
+        <li><span class="s">Scott Jehl</span><span class="t">Standards from the Field</span></li>
+        <li><span class="s">Martin Michálek</span><span class="t">Selling Web Performance</span></li>
+        <li><span class="s">Risko Ruus</span><span class="t">Performance regression testing</span></li>
+        <li><span class="s">Pat Meenan</span><span class="t">Latest on Web Compression</span></li>
+        <li><span class="s">Tim Vereecke</span><span class="t">Beyond the P75</span></li>
+        <li><span class="s">Harry Roberts</span><span class="t">Well, that’s weird…</span></li>
+      </ol>
+    </div>
+    <div>
+      <div class="day">Friday 20</div>
+      <ol class="talks">
+        <li><span class="s">Annie Sullivan</span><span class="t">Does AI Build Fast Websites?</span></li>
+        <li><span class="s">Aleth Gueguen</span><span class="t">Go fast? Go Web native!</span></li>
+        <li class="moz"><span class="s">Max Inden</span><span class="t">Save a round trip: optimizing for IETF’s Happy Eyeballs v3</span></li>
+        <li><span class="s">Alex Russell</span><span class="t">Performance War Stories</span></li>
+        <li><span class="s">Cliff Crocker</span><span class="t">Core Mobile Vitals: Building the Missing Standard for Apps</span></li>
+        <li><span class="s">Stéphanie Walter</span><span class="t">Performance as a Design Opportunity</span></li>
+        <li><span class="s">Jeremy Keith</span><span class="t">Long-term performance</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- 8b. Max's talk -->
+<section class="slide lilac" data-section="03 · performance.now()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="talk">
+    <div class="talk-text">
+      <div class="k">Mozilla on the main stage</div>
+      <p class="talk-title">Save a round trip: optimizing for IETF’s Happy Eyeballs v3</p>
+      <p class="talk-who"><strong>Max Inden</strong>, Mozilla</p>
+      <p class="talk-where">performance.now() · Amsterdam<br>Friday 20 Nov 2026 · 11:30</p>
+      <p class="talk-link"><a href="https://perfnow.nl/speakers.html#max" target="_blank" rel="noopener">perfnow.nl/speakers</a></p>
+    </div>
+    <a class="talk-shot" href="https://perfnow.nl/speakers.html#max" target="_blank" rel="noopener"><img src="img/perfnow-hev3.jpg" alt="performance.now() 2026 speaker page: Max Inden (Mozilla), 'Save a round trip: optimizing for IETF's Happy Eyeballs v3'"></a>
+  </div>
+</section>
+
+<!-- 8c. Max's talk, on stage -->
+<section class="slide night" data-section="03 · performance.now()">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2 style="margin-top:8px">Max’s talk, on stage</h2>
+  <div class="pair">
+    <figure class="ph"><img src="img/perfnow-stage-2.jpg" alt="Three people on the performance.now() stage during Max's talk, one waving and wearing a fox-ear hat"><figcaption>Saving a round trip</figcaption></figure>
+    <figure class="ph"><img src="img/perfnow-stage-1.jpg" alt="Three people on the performance.now() stage beside the podium, a slide about round trips over TCP behind them"><figcaption>Counting round trips</figcaption></figure>
+  </div>
+</section>
+
+<!-- 9. Hallway track -->
+<section class="slide" data-section="04 · Hallway track">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <h2><span class="idx">04</span>Hallway track</h2>
+  <p class="sub">What other people are interested in, performance-wise.</p>
+  <div class="rows">
+    <div class="row step wide"><div class="name">Compression Dictionaries behind corporate TLS proxies</div><div class="body">Proxies strip <code>dcb</code>/<code>dcz</code> from <code>Accept-Encoding</code>; Chrome disables dictionaries on non-public HTTPS roots. Firefox: <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2096530" target="_blank" rel="noopener" class="mono">bug 2096530</a></div></div>
+    <div class="row step"><div class="name">Two-phase loading</div><div class="body">How Chrome chose its values</div></div>
+    <div class="row step"><div class="name">Prerender</div><div class="body">Scenarios where it’s not working</div></div>
+    <div class="row step"><div class="name">LoadLine 2</div><div class="body">Chrome’s navigation benchmark; with Eric Seckler</div></div>
+    <div class="row step"><div class="name">WebPageReplay</div><div class="body">Pat Meenan on upcoming changes, including QUIC / HTTP/3</div></div>
+    <div class="row step"><div class="name">Shopify</div><div class="body">Compression Dictionaries, early 2027<br>Speculation Rules support</div></div>
+    <div class="row step"><div class="name">Helmut Januschka</div><div class="body">Prolific cross-browser contributor; Barry introduced us. <a href="https://bugzilla.mozilla.org/buglist.cgi?assigned_to=helmut%40januschka.com&amp;resolution=FIXED&amp;list_id=18226538" target="_blank" rel="noopener">18 bugs fixed</a><br>Now helping on Speculation Rules, among other things</div></div>
+  </div>
+</section>
+
+<!-- 11. Connections & conversations -->
+<section class="slide night" data-section="05 · Connections">
+  <div class="chrome"><div class="left"><img src="img/firefox-logo.png" alt=""><span class="section"></span></div><span class="num"></span></div>
+  <div class="split">
+    <div>
+      <h2 style="color:#fff"><span class="idx" style="color:var(--violet-hi)">05</span>Connections &amp; conversations</h2>
+      <p class="sub" style="color:var(--violet-hi)">Time with Mozillians and the wider web perf community.</p>
+    </div>
+    <figure class="ph"><img src="img/connections.jpg" alt="A group selfie of smiling conference attendees with lanyards in a busy hall at performance.now()"><figcaption>performance.now() hallway</figcaption></figure>
+  </div>
+</section>
+
+
+
+</main>
+
+<div id="hud" role="toolbar" aria-label="Slide controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <span id="count" style="padding:0 6px"></span>
+  <button id="next" aria-label="Next slide">→</button>
+  <button id="fs" aria-label="Toggle full screen">⤢ Full screen</button>
+</div>
+<div id="progress"></div>
+
+<script>
+(() => {
+  const deck = document.getElementById('deck');
+  const slides = [...deck.querySelectorAll('.slide')];
+  const total = slides.length;
+  let i = 0;
+
+  slides.forEach((s, n) => {
+    const sec = s.querySelector('.chrome .section');
+    if (sec) sec.textContent = s.dataset.section || '';
+    const num = s.querySelector('.chrome .num');
+    if (num) num.textContent = n === 0 ? '' : String(n + 1);
+  });
+
+  function fit() {
+    const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+    deck.style.transform = `translate(-50%, -50%) scale(${k})`;
+  }
+
+  function go(n, push = true, back = false) {
+    i = Math.max(0, Math.min(total - 1, n));
+    slides[i].querySelectorAll('.step').forEach(el => el.classList.toggle('shown', back));
+    slides.forEach((s, k) => {
+      s.classList.toggle('active', k === i);
+      s.setAttribute('aria-hidden', k === i ? 'false' : 'true');
+      s.inert = k !== i;
+    });
+    document.getElementById('count').textContent = `${i + 1} / ${total}`;
+    document.getElementById('progress').style.width = `${((i + 1) / total) * 100}%`;
+    if (push) history.replaceState(null, '', `#${i + 1}`);
+  }
+  // a .step.with-prev reveals/hides together with the step before it
+  const next = () => {
+    const pending = [...slides[i].querySelectorAll('.step:not(.shown)')];
+    if (!pending.length) return go(i + 1);
+    pending[0].classList.add('shown');
+    for (const el of pending.slice(1)) { if (!el.classList.contains('with-prev')) break; el.classList.add('shown'); }
+  };
+  const prev = () => {
+    const shown = [...slides[i].querySelectorAll('.step.shown')];
+    if (!shown.length) return go(i - 1, true, true);
+    let el;
+    do { el = shown.pop(); el.classList.remove('shown'); } while (el.classList.contains('with-prev') && shown.length);
+  };
+
+  function toggleFs() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  }
+
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': case 'Enter': case 'n':
+        e.preventDefault(); next(); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace': case 'p':
+        e.preventDefault(); prev(); break;
+      case 'Home': e.preventDefault(); go(0); break;
+      case 'End': e.preventDefault(); go(total - 1); break;
+      case 'f': case 'F': e.preventDefault(); toggleFs(); break;
+    }
+  });
+
+  deck.addEventListener('click', e => {
+    if (e.target.closest('a, button')) return;
+    e.shiftKey ? prev() : next();
+  });
+  document.getElementById('next').onclick = next;
+  document.getElementById('prev').onclick = prev;
+  document.getElementById('fs').onclick = toggleFs;
+
+  let x0 = null;
+  addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  addEventListener('touchend', e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) dx < 0 ? next() : prev();
+  });
+
+  let t;
+  addEventListener('mousemove', () => {
+    document.body.classList.add('mouse'); document.body.classList.remove('nocursor');
+    clearTimeout(t);
+    t = setTimeout(() => { document.body.classList.remove('mouse'); document.body.classList.add('nocursor'); }, 1800);
+  });
+
+  addEventListener('resize', fit);
+  addEventListener('hashchange', () => go((parseInt(location.hash.slice(1), 10) || 1) - 1, false));
+  fit();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1, false);
+})();
+</script>
+</body>
+</html>
